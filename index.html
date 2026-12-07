@@ -3,42 +3,138 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>단지별 최고가·최저가</title>
+<title>아파트 실거래가 비교</title>
 <style>
-body{font-family:sans-serif;margin:0;padding:16px;background:#f5f6f8}
-h1{font-size:20px}
-input{width:100%;padding:10px;font-size:16px;box-sizing:border-box;margin-bottom:12px;border:1px solid #ccc;border-radius:8px}
+body{font-family:sans-serif;margin:0;padding:16px;background:#f5f6f8;color:#222}
+h1{font-size:20px;margin:0 0 4px}
+.box{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}
+label{font-size:13px;color:#555;display:block;margin-bottom:3px}
+select,input{width:100%;padding:10px;font-size:15px;box-sizing:border-box;border:1px solid #ccc;border-radius:8px;background:#fff}
+.full{grid-column:1/3}
 .card{background:#fff;border-radius:10px;padding:12px;margin-bottom:10px}
-.name{font-weight:bold;margin-bottom:4px}
-.up{color:#d33}.down{color:#36c}
-small{color:#888}
+.name{font-weight:bold;margin-bottom:6px}
+.card div{margin:3px 0;font-size:15px}
+.up{color:#d33}.down{color:#36c}.avg{color:#080}
+small{color:#888;font-weight:normal}
 </style>
 </head>
 <body>
-<h1>🏢 단지별 최고가·최저가</h1>
-<p><small id="info">불러오는 중...</small></p>
-<input id="q" placeholder="단지 이름 검색">
+<h1>🏢 아파트 실거래가 비교</h1>
+<small id="info">불러오는 중...</small>
+<div class="box">
+  <div><label>시도</label><select id="sido"></select></div>
+  <div><label>시군구</label><select id="gu"></select></div>
+  <div><label>시작 (년·월)</label><input type="month" id="from"></div>
+  <div><label>끝 (년·월)</label><input type="month" id="to"></div>
+  <div><label>전용면적</label><select id="size"></select></div>
+  <div><label>정렬</label>
+    <select id="sort">
+      <option value="max">최고가 높은 순</option>
+      <option value="min">최저가 낮은 순</option>
+      <option value="avg">평균가 높은 순</option>
+      <option value="cnt">거래 많은 순</option>
+      <option value="name">이름 순</option>
+    </select>
+  </div>
+  <div class="full"><input id="q" placeholder="단지 이름 검색"></div>
+</div>
+<div id="sum"></div>
 <div id="list"></div>
 <script>
-const won = m => m >= 10000
-  ? Math.floor(m/10000) + '억' + (m%10000 ? ' ' + (m%10000).toLocaleString() + '만' : '')
-  : m.toLocaleString() + '만';
-let apts = [];
-fetch('data.json?' + Date.now()).then(r => r.json()).then(d => {
-  apts = d.apts;
-  document.getElementById('info').textContent =
-    `최근 ${d.months}개월 실거래 · ${d.updated} 업데이트 · 출처: 국토교통부`;
-  show('');
-}).catch(() => document.getElementById('info').textContent = '아직 데이터가 없어요');
-function show(k) {
-  document.getElementById('list').innerHTML = apts.filter(a => a.name.includes(k)).map(a => `
+const $ = id => document.getElementById(id);
+const won = m => { m = Math.round(m);
+  return m >= 10000 ? Math.floor(m/10000) + '억' + (m%10000 ? ' ' + (m%10000).toLocaleString() + '만' : '')
+                    : m.toLocaleString() + '만'; };
+const fd = d => d.slice(2,4) + '.' + d.slice(4,6) + '.' + d.slice(6);
+const ym = d => d.slice(0,4) + '-' + d.slice(4,6);   // 20261105 → 2026-11
+let R, cache = {};
+
+fetch('data/regions.json?' + Date.now()).then(r => r.json()).then(d => {
+  R = d;
+  $('info').textContent = `${d.updated} 업데이트 · 출처: 국토교통부 실거래가`;
+  $('sido').innerHTML = Object.keys(d.regions).map(s => `<option>${s}</option>`).join('');
+  fillGu();
+}).catch(() => $('info').textContent = '아직 데이터가 없어요 (Actions를 먼저 실행해 주세요)');
+
+function fillGu() {
+  const g = R.regions[$('sido').value];
+  $('gu').innerHTML = Object.entries(g).map(([n, c]) => `<option value="${c}">${n}</option>`).join('');
+  load();
+}
+
+async function load() {
+  const c = $('gu').value;
+  if (!cache[c]) {
+    $('list').innerHTML = '불러오는 중...';
+    try { cache[c] = await (await fetch(`data/${c}.json?` + encodeURIComponent(R.updated))).json(); }
+    catch (e) { cache[c] = []; }
+  }
+  setup(cache[c]);
+  render();
+}
+
+// 구가 바뀌면 달력 범위와 전용면적 목록을 새로 만들기
+function setup(deals) {
+  if (!deals.length) { $('size').innerHTML = '<option value="all">전체</option>'; return; }
+  const ds = deals.map(x => x[5]).sort();
+  const first = ym(ds[0]), last = ym(ds[ds.length - 1]);
+  for (const id of ['from', 'to']) { $(id).min = first; $(id).max = last; }
+  if (!$('to').value || $('to').value > last) $('to').value = last;
+  if (!$('from').value || $('from').value < first) {
+    const d = new Date(last + '-01'); d.setMonth(d.getMonth() - 2);   // 기본: 최근 3개월
+    const v = d.toISOString().slice(0, 7);
+    $('from').value = v < first ? first : v;
+  }
+  const cnt = {};
+  for (const x of deals) { const a = Math.floor(x[2]); cnt[a] = (cnt[a] || 0) + 1; }
+  const old = $('size').value;
+  $('size').innerHTML = '<option value="all">전체</option>' +
+    Object.keys(cnt).map(Number).sort((a, b) => a - b)
+      .map(a => `<option value="${a}">${a}㎡ (약 ${Math.round(a*0.4)}평형)</option>`).join('');
+  if ([...$('size').options].some(o => o.value === old)) $('size').value = old;
+}
+
+function render() {
+  const deals = cache[$('gu').value] || [];
+  let f = $('from').value.replace('-', ''), t = $('to').value.replace('-', '');
+  if (f && t && f > t) [f, t] = [t, f];
+  const sz = $('size').value;
+  const k = $('q').value.trim();
+  const g = {};
+  for (const [n, dong, a, fl, p, d, by] of deals) {
+    const m = d.slice(0, 6);
+    if ((f && m < f) || (t && m > t)) continue;
+    if (sz !== 'all' && Math.floor(a) !== Number(sz)) continue;
+    if (k && !n.includes(k)) continue;
+    const x = g[n] || (g[n] = {n, dong, by, cnt: 0, sum: 0, max: null, min: null});
+    const tr = {p, d, a, fl};
+    x.cnt++; x.sum += p;
+    if (!x.max || p > x.max.p) x.max = tr;
+    if (!x.min || p < x.min.p) x.min = tr;
+  }
+  const L = Object.values(g);
+  L.forEach(x => x.avg = x.sum / x.cnt);
+  const key = {max: x => -x.max.p, min: x => x.min.p, avg: x => -x.avg, cnt: x => -x.cnt}[$('sort').value];
+  L.sort(key ? (a, b) => key(a) - key(b) : (a, b) => a.n.localeCompare(b.n));
+
+  const tot = L.reduce((s, x) => s + x.cnt, 0), all = L.reduce((s, x) => s + x.sum, 0);
+  $('sum').innerHTML = tot
+    ? `<p><small>${L.length}개 단지 · 거래 ${tot}건 · 전체 평균 ${won(all/tot)}원</small></p>`
+    : '<p>조건에 맞는 거래가 없어요</p>';
+  const ln = tr => `${won(tr.p)}원 <small>${fd(tr.d)} · ${tr.a}㎡ · ${tr.fl}층</small>`;
+  $('list').innerHTML = L.slice(0, 300).map(x => `
     <div class="card">
-      <div class="name">${a.name} <small>${a.dong} · ${a.count}건</small></div>
-      <div class="up">최고 ${won(a.max.price)}원 <small>${a.max.date} · ${a.max.area}㎡ · ${a.max.floor}층</small></div>
-      <div class="down">최저 ${won(a.min.price)}원 <small>${a.min.date} · ${a.min.area}㎡ · ${a.min.floor}층</small></div>
+      <div class="name">${x.n} <small>${x.dong} · ${x.by || '?'}년 준공 · ${x.cnt}건</small></div>
+      <div class="up">최고 ${ln(x.max)}</div>
+      <div class="down">최저 ${ln(x.min)}</div>
+      <div class="avg">평균 ${won(x.avg)}원</div>
     </div>`).join('');
 }
-document.getElementById('q').oninput = e => show(e.target.value.trim());
+
+$('sido').onchange = fillGu;
+$('gu').onchange = load;
+['from', 'to', 'size', 'sort'].forEach(i => $(i).onchange = render);
+$('q').oninput = render;
 </script>
 </body>
 </html>
