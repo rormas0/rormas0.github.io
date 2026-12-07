@@ -59,3 +59,31 @@ def fetch(code, ym):
                          num(t(it, "dealAmount")),
                          f'{t(it,"dealYear")}{num(t(it,"dealMonth")):02d}{num(t(it,"dealDay")):02d}',
                          num(t(it, "buildYear"))])
+        if page * 1000 >= num(root.findtext(".//totalCount") or "0"):
+            break
+        page += 1
+    return rows
+
+os.makedirs("data", exist_ok=True)
+ok = 0
+for sido, gus in REGIONS.items():
+    for gu, code in gus.items():
+        try:
+            deals = []
+            for ym in months_back(MONTHS):
+                deals += fetch(code, ym)
+            with open(f"data/{code}.json", "w", encoding="utf-8") as f:
+                json.dump(deals, f, ensure_ascii=False, separators=(",", ":"))
+            ok += 1
+            print(sido, gu, len(deals), "건")
+        except Exception as e:
+            print(sido, gu, "실패:", e)
+
+if ok == 0:
+    raise SystemExit("전부 실패했어요. API 키를 확인하세요.")
+
+kst = datetime.timezone(datetime.timedelta(hours=9))
+with open("data/regions.json", "w", encoding="utf-8") as f:
+    json.dump({"updated": datetime.datetime.now(kst).strftime("%Y-%m-%d %H:%M"),
+               "regions": REGIONS}, f, ensure_ascii=False)
+print("완료!")
