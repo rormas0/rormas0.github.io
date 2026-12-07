@@ -5,7 +5,7 @@ REGION = "11680"   # ← 내 동네 지역코드로 바꾸기
 MONTHS = 72         # 최근 몇 달 치를 볼지
 
 KEY = urllib.parse.unquote(os.environ["API_KEY"].strip())
-URL = "https://apis.data.go.kr/1613000/RTMSDataSvcAptTradeDev/getRTMSDataSvcAptTradeDev"
+URL = "http://apis.data.go.kr/1613000/RTMSDataSvcAptTradeDev/getRTMSDataSvcAptTradeDev"
 
 def months_back(n):
     d = datetime.date.today().replace(day=1)
