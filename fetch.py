@@ -2,7 +2,7 @@ import os, json, datetime, urllib.request, urllib.parse
 import xml.etree.ElementTree as ET
 
 REGION = "11680"   # ← 내 동네 지역코드로 바꾸기
-MONTHS = 6         # 최근 몇 달 치를 볼지
+MONTHS = 72         # 최근 몇 달 치를 볼지
 
 KEY = urllib.parse.unquote(os.environ["API_KEY"].strip())
 URL = "https://apis.data.go.kr/1613000/RTMSDataSvcAptTradeDev/getRTMSDataSvcAptTradeDev"
