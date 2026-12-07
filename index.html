@@ -12,6 +12,7 @@ label{font-size:13px;color:#555;display:block;margin-bottom:3px}
 select,input,button{width:100%;padding:10px;font-size:15px;box-sizing:border-box;border:1px solid #ccc;border-radius:8px;background:#fff;color:#222}
 button{background:#1f6feb;color:#fff;border:0;font-weight:bold;font-size:16px;padding:12px}
 button:disabled{background:#999}
+button.xl{background:#1d7044}
 .full{grid-column:1/3}
 .ym{display:grid;grid-template-columns:1.2fr 1fr;gap:4px}
 .card{background:#fff;border-radius:10px;padding:12px;margin-bottom:10px}
@@ -42,6 +43,7 @@ small{color:#888;font-weight:normal}
   </div>
   <div class="full"><input id="q" placeholder="단지 이름 검색 (안 써도 돼요)"></div>
   <div class="full"><button id="go">🔍 조회</button></div>
+  <div class="full"><button id="xl" class="xl" style="display:none">📥 엑셀 다운로드</button></div>
 </div>
 <div id="sum"></div>
 <div id="list"></div>
@@ -59,7 +61,7 @@ const fd = d => d.slice(2,4) + '.' + d.slice(4,6) + '.' + d.slice(6);
 const now = new Date();
 const ymOf = dt => `${dt.getFullYear()}${pad(dt.getMonth() + 1)}`;
 const thisYm = ymOf(now);
-let REG = {}, cache = {}, areas = {};
+let REG = {}, cache = {}, areas = {}, LAST = null;
 
 // ---------- 지역 목록 (정부에서 받아서 7일 동안 기억) ----------
 async function loadRegions() {
@@ -216,16 +218,19 @@ $('go').onclick = async () => {
 };
 
 function render(data, errs) {
-  const sz = $('size').value, k = $('q').value.trim(), g = {};
+  const sz = $('size').value, k = $('q').value.trim(), g = {}, deals = [];
   for (const [ym, d] of data) {
     for (const [i, a, fl, p, day] of d.r) {
       if (sz !== 'all' && Math.floor(a) !== Number(sz)) continue;
       const [n, dong, by] = d.a[i];
       if (k && !n.includes(k)) continue;
       const key = n + '|' + dong;
-      const x = g[key] || (g[key] = {n, dong, by, cnt: 0, sum: 0, max: null, min: null});
+      const x = g[key] || (g[key] = {n, dong, by, cnt: 0, sum: 0, sa: 0, sf: 0, d1: '', d2: '', max: null, min: null});
       const tr = {p, d: ym + pad(day), a, fl};
-      x.cnt++; x.sum += p;
+      deals.push([`${ym.slice(0,4)}-${ym.slice(4)}-${pad(day)}`, n, dong, by || '', a, fl, p]);
+      x.cnt++; x.sum += p; x.sa += a; x.sf += fl;
+      if (!x.d1 || tr.d < x.d1) x.d1 = tr.d;
+      if (!x.d2 || tr.d > x.d2) x.d2 = tr.d;
       if (!x.max || p > x.max.p) x.max = tr;
       if (!x.min || p < x.min.p) x.min = tr;
     }
@@ -236,6 +241,11 @@ function render(data, errs) {
   L.sort(key ? (a, b) => key(a) - key(b) : (a, b) => a.n.localeCompare(b.n));
 
   const tot = L.reduce((s, x) => s + x.cnt, 0), all = L.reduce((s, x) => s + x.sum, 0);
+  const gu = $('gu').selectedOptions[0].text.replace(/\s+/g, '');
+  const size = sz === 'all' ? '전체' : sz + '㎡';
+  const name = `실거래가_${gu}_${$('fy').value}${$('fm').value}-${$('ty').value}${$('tm').value}_${size}.xlsx`;
+  LAST = tot ? {L, deals, name} : null;
+  $('xl').style.display = tot ? 'block' : 'none';
   $('sum').innerHTML =
     (errs.length ? `<div class="note">⚠️ ${errs.length}개월은 못 받아왔어요. 조회를 다시 눌러 보세요.<br><small>${errs[0]}</small></div>` : '') +
     (tot ? `<p><small>${L.length}개 단지 · 거래 ${tot}건 · 전체 평균 ${won(all / tot)}원${L.length > 300 ? ' · 위에서 300개만 보여줘요' : ''}</small></p>`
@@ -249,6 +259,44 @@ function render(data, errs) {
       <div class="avg">평균 ${won(x.avg)}원</div>
     </div>`).join('');
 }
+
+// ---------- 엑셀로 내려받기 ----------
+function loadXlsx() {
+  return window.XLSX ? Promise.resolve() : new Promise((ok, fail) => {
+    const sc = document.createElement('script');
+    sc.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+    sc.onload = ok; sc.onerror = () => fail(new Error('엑셀 도구를 못 불러왔어요'));
+    document.head.appendChild(sc);
+  });
+}
+
+$('xl').onclick = async () => {
+  if (!LAST) return;
+  $('xl').disabled = true;
+  try { await loadXlsx(); } catch (e) { alert(e.message); $('xl').disabled = false; return; }
+  const dt = d => `${d.slice(0,4)}-${d.slice(4,6)}-${d.slice(6)}`;
+  const rows = [['동', '준공년도', '건수', '단지명',
+                 '최고가(만원)', '날짜', '전용면적(㎡)', '층',
+                 '최저가(만원)', '날짜', '전용면적(㎡)', '층',
+                 '평균가(만원)', '날짜(기간)', '전용면적(㎡, 평균)', '층(평균)']];
+  for (const x of LAST.L) rows.push([
+    x.dong, x.by || '', x.cnt, x.n,
+    x.max.p, dt(x.max.d), x.max.a, x.max.fl,
+    x.min.p, dt(x.min.d), x.min.a, x.min.fl,
+    Math.round(x.avg), x.d1 === x.d2 ? dt(x.d1) : `${dt(x.d1)} ~ ${dt(x.d2)}`,
+    Math.round(x.sa / x.cnt * 100) / 100, Math.round(x.sf / x.cnt)]);
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  for (let r = 1; r < rows.length; r++) for (const c of [4, 8, 12]) {   // 가격 칸에 천 단위 쉼표
+    const cell = ws[XLSX.utils.encode_cell({r, c})];
+    if (cell) cell.z = '#,##0';
+  }
+  ws['!cols'] = [10, 9, 6, 24, 13, 12, 12, 6, 13, 12, 12, 6, 13, 25, 16, 8].map(w => ({wch: w}));
+  ws['!autofilter'] = {ref: `A1:P${rows.length}`};
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, '단지별 실거래가');
+  XLSX.writeFile(wb, LAST.name);
+  $('xl').disabled = false;
+};
 
 $('sido').onchange = fillGu;
 $('gu').onchange = loadAreas;
