@@ -13,6 +13,7 @@ select,input,button{width:100%;padding:10px;font-size:15px;box-sizing:border-box
 button{background:#1f6feb;color:#fff;border:0;font-weight:bold;font-size:16px;padding:12px}
 button:disabled{background:#999}
 .full{grid-column:1/3}
+.ym{display:grid;grid-template-columns:1.2fr 1fr;gap:4px}
 .card{background:#fff;border-radius:10px;padding:12px;margin-bottom:10px}
 .name{font-weight:bold;margin-bottom:6px}
 .card div{margin:3px 0;font-size:15px}
@@ -27,8 +28,8 @@ small{color:#888;font-weight:normal}
 <div class="box">
   <div><label>시도</label><select id="sido"></select></div>
   <div><label>시군구</label><select id="gu"></select></div>
-  <div><label>시작 (년·월)</label><input type="month" id="from" min="2006-01"></div>
-  <div><label>끝 (년·월)</label><input type="month" id="to" min="2006-01"></div>
+  <div><label>시작 (년·월)</label><div class="ym"><select id="fy"></select><select id="fm"></select></div></div>
+  <div><label>끝 (년·월)</label><div class="ym"><select id="ty"></select><select id="tm"></select></div></div>
   <div><label>전용면적</label><select id="size"></select></div>
   <div><label>정렬</label>
     <select id="sort">
@@ -56,7 +57,8 @@ const won = m => { m = Math.round(m);
                     : m.toLocaleString() + '만'; };
 const fd = d => d.slice(2,4) + '.' + d.slice(4,6) + '.' + d.slice(6);
 const now = new Date();
-const thisYm = `${now.getFullYear()}${pad(now.getMonth() + 1)}`;
+const ymOf = dt => `${dt.getFullYear()}${pad(dt.getMonth() + 1)}`;
+const thisYm = ymOf(now);
 let REG = {}, cache = {}, areas = {};
 
 // ---------- 지역 목록 (정부에서 받아서 7일 동안 기억) ----------
@@ -145,14 +147,33 @@ function fillGu() {
   const g = REG[$('sido').value] || {};
   $('gu').innerHTML = Object.entries(g).sort((a, b) => a[0].localeCompare(b[0]))
     .map(([n, c]) => `<option value="${c}">${n}</option>`).join('');
+  loadAreas();
+}
+
+// 시군구를 고르면 최근 6개월 거래로 전용면적 목록 미리 만들기
+async function loadAreas() {
+  const code = $('gu').value;
   areas = {}; fillSize();
+  if (!code) return;
+  $('size').options[0].text = '전체 (면적 목록 불러오는 중)';
+  const yms = monthsBetween(ymOf(new Date(now.getFullYear(), now.getMonth() - 5, 1)), thisYm);
+  await Promise.all(yms.map(async ym => {
+    try { const d = await getMonth(code, ym); for (const r of d.r) areas[Math.floor(r[1])] = 1; } catch (e) {}
+  }));
+  if ($('gu').value === code) fillSize();
 }
 
 (async () => {
-  const a = new Date(now.getFullYear(), now.getMonth() - 11, 1);
-  $('from').value = `${a.getFullYear()}-${pad(a.getMonth() + 1)}`;   // 기본: 최근 1년
-  $('to').value = `${now.getFullYear()}-${pad(now.getMonth() + 1)}`;
-  $('from').max = $('to').max = $('to').value;
+  // 년도(2006~올해)와 월(1~12) 목록 만들기
+  let ys = '';
+  for (let y = now.getFullYear(); y >= 2006; y--) ys += `<option value="${y}">${y}년</option>`;
+  let ms = '';
+  for (let m = 1; m <= 12; m++) ms += `<option value="${pad(m)}">${m}월</option>`;
+  $('fy').innerHTML = $('ty').innerHTML = ys;
+  $('fm').innerHTML = $('tm').innerHTML = ms;
+  const a = new Date(now.getFullYear(), now.getMonth() - 11, 1);   // 기본: 최근 1년
+  $('fy').value = a.getFullYear(); $('fm').value = pad(a.getMonth() + 1);
+  $('ty').value = now.getFullYear(); $('tm').value = pad(now.getMonth() + 1);
   fillSize();
   try {
     REG = await loadRegions();
@@ -170,7 +191,7 @@ function fillGu() {
 $('go').onclick = async () => {
   const code = $('gu').value;
   if (!code) return;
-  let f = ($('from').value || '2006-01').replace('-', ''), t = ($('to').value || '').replace('-', '') || thisYm;
+  let f = $('fy').value + $('fm').value, t = $('ty').value + $('tm').value;
   if (f > t) [f, t] = [t, f];
   if (f < '200601') f = '200601';
   if (t > thisYm) t = thisYm;
@@ -189,7 +210,6 @@ $('go').onclick = async () => {
   await Promise.all(Array.from({length: 6}, worker));
   $('go').disabled = false; $('go').textContent = '🔍 조회';
 
-  areas = {};
   for (const [, d] of data) for (const r of d.r) areas[Math.floor(r[1])] = 1;
   fillSize();
   render(data, errs);
@@ -231,7 +251,7 @@ function render(data, errs) {
 }
 
 $('sido').onchange = fillGu;
-$('gu').onchange = () => { areas = {}; fillSize(); };
+$('gu').onchange = loadAreas;
 </script>
 </body>
 </html>
