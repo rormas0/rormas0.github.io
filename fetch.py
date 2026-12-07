@@ -24,7 +24,7 @@ for ym in months_back(MONTHS):
     while True:
         q = urllib.parse.urlencode({"serviceKey": KEY, "LAWD_CD": REGION,
                                     "DEAL_YMD": ym, "numOfRows": 1000, "pageNo": page})
-        raw = urllib.request.urlopen(URL + "?" + q, timeout=30).read()
+        raw = urllib.request.urlopen(URL + "?" + q, timeout=60).read()
         root = ET.fromstring(raw)
         if root.findtext(".//resultCode") not in ("000", "00"):
             raise SystemExit("API 오류: " + raw.decode("utf-8", "ignore")[:300])
